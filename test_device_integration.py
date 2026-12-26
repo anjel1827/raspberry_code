@@ -53,7 +53,10 @@ class DeviceIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             with patch.dict(os.environ, {'LIVETRACE_DB': str(root / 'backend.db'),
-                                         'LIVETRACE_ADMIN_PASSWORD': 'test-only-password'}):
+                                         'LIVETRACE_ADMIN_PASSWORD': 'test-only-password',
+                                         'LIVETRACE_ADMIN_EMAIL': 'admin',
+                                         'LIVETRACE_SCHOOL_TIMEZONE': 'Africa/Cairo',
+                                         'LIVETRACE_LEGACY_TIMEZONE': 'UTC'}):
                 spec = importlib.util.spec_from_file_location('integration_backend', backend_dir / 'api.py')
                 backend = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(backend)
@@ -63,7 +66,7 @@ class DeviceIntegrationTest(unittest.TestCase):
             first[0] = 1
             second = np.roll(first, 1)
             unknown = np.roll(first, 2)
-            now = datetime.now().astimezone().replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             with backend.database() as db:
                 db.executemany('INSERT INTO students VALUES(?,?,?,?,?,1)', [
                     ('s1','Same name','A',None,now.date().isoformat()),
@@ -122,10 +125,11 @@ class DeviceIntegrationTest(unittest.TestCase):
                 self.assertTrue(recognize(first).match.matched)
                 with restarted.database() as db:
                     event = dict(db.execute('SELECT event_id,lesson_id,student_id,detected_at FROM events ORDER BY rowid LIMIT 1').fetchone())
+                self.assertEqual(datetime.fromisoformat(event['detected_at']).utcoffset(), timedelta(0))
                 # Simulate a lost HTTP response after the backend committed the event.
                 self.assertTrue(restarted.request('POST','attendance',json=event)['accepted'])
                 with backend.database() as db:
-                    db.execute('UPDATE lessons SET closed=? WHERE id=1', (datetime.now().isoformat(),))
+                    db.execute('UPDATE lessons SET closed=? WHERE id=1', (datetime.now(timezone.utc).isoformat(),))
                 restarted.poll(pipeline)
                 with restarted.database() as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM events WHERE status='sent'").fetchone()[0],2)
