@@ -69,6 +69,28 @@ For Raspberry Pi installation, `mplayer tv://` webcam verification, and deployme
 
 ## Configuration (`.env`)
 
+For a paired Live Trace device, create a camera in the web application's Devices
+tab for its class and copy the generated token into the Raspberry Pi's `.env`:
+
+```env
+LIVETRACE_BACKEND_URL=http://192.168.1.100:8070
+LIVETRACE_DEVICE_TOKEN=<camera-pairing-token>
+DEVICE_SYNC_INTERVAL=10
+DEVICE_STATE_PATH=device_state.sqlite3
+```
+
+Use the actual backend address (HTTPS for remote deployments). Run `python main.py --mode gui` on the Pi.
+The device downloads its class's 512-dimensional `buffalo_sc` gallery and the
+current lesson, acknowledges the version, performs matching and liveness locally,
+and sends one attendance event per student and lesson. No camera frames are sent
+to the backend in paired mode. The SQLite state stores the last gallery, lesson,
+and pending events across restarts; events retry when connectivity returns.
+On successful sync, removed students disappear from the gallery. Use a separate
+state path when pairing to a different device. No attendance is sent without a
+known lesson. The backend validates late submissions against the lesson window.
+
+For standalone mode, leave both `LIVETRACE_BACKEND_URL` and `LIVETRACE_DEVICE_TOKEN` empty.
+
 Copy `.env.example` to `.env` and set your backend endpoint without modifying any code:
 
 ```env

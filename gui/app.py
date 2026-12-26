@@ -10,6 +10,7 @@ import cv2
 from PIL import Image, ImageTk
 
 from attendance_client import send_attendance
+from device_client import DeviceClient
 from camera.webcam import Webcam
 from gui.components import build_header_bar
 from recognition.pipeline import FaceResult, RecognitionPipeline
@@ -37,6 +38,7 @@ class AttendanceApp:
         # AI pipeline
         self.pipeline: Optional[RecognitionPipeline] = None
         self.pipeline_ready = False
+        self.device = None
 
         # Threading & shared frame/results
         self.lock = threading.Lock()
@@ -87,7 +89,8 @@ class AttendanceApp:
                 ]
             )
         print(f"[+] LOGGED: {name}")
-        send_attendance(name, detected_at=timestamp)
+        if self.device is None:
+            send_attendance(name, detected_at=timestamp)
 
     def _configure_window(self) -> None:
         self.root.title("Face Recognition Attendance")
@@ -188,7 +191,10 @@ class AttendanceApp:
                 recognition_threshold=0.45,
                 liveness_threshold=0.65,
             )
-            pipeline.initialize()
+            self.device = DeviceClient.from_env()
+            pipeline.initialize(remote=self.device is not None)
+            if self.device is not None:
+                self.device.start(pipeline)
             self.pipeline = pipeline
             self.pipeline_ready = True
             if self.running:
@@ -236,6 +242,9 @@ class AttendanceApp:
 
             try:
                 results = self.pipeline.process_frame(frame)
+                if self.device is not None:
+                    for result in results:
+                        self.device.queue_match(result)
                 with self.lock:
                     self.latest_results = results
             except Exception as exc:
@@ -347,6 +356,8 @@ class AttendanceApp:
 
     def on_close(self) -> None:
         self.running = False
+        if self.device is not None:
+            self.device.stop()
         if self.camera is not None:
             self.camera.stop()
             self.camera = None

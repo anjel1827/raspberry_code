@@ -52,14 +52,24 @@ class RecognitionPipeline:
             threshold=recognition_threshold, strategy=match_strategy
         )
         self._initialized = False
+        self._remote_gallery = None
 
-    def initialize(self, force_rebuild_db: bool = False) -> None:
+    def initialize(self, force_rebuild_db: bool = False, remote: bool = False) -> None:
         """Load all models and build/load the known_faces embedding database."""
         self.engine.load_model()
         self.liveness.load_models()
-        self.database.build(self.engine, force_rebuild=force_rebuild_db)
-        self.matcher.fit(self.database)
+        if remote:
+            self.set_remote_gallery(np.empty((0, 512), dtype=np.float32), [], {})
+        else:
+            self.database.build(self.engine, force_rebuild=force_rebuild_db)
+            self.matcher.fit(self.database)
         self._initialized = True
+
+    def set_remote_gallery(self, embeddings, student_ids, names):
+        # Build a complete replacement before publishing it to the inference thread.
+        matcher = FaceMatcher(threshold=self.matcher.threshold, strategy="max")
+        matcher.fit_arrays(embeddings, student_ids)
+        self._remote_gallery = (matcher, dict(names))
 
     def process_frame(self, frame: np.ndarray) -> List[FaceResult]:
         """Run detection, liveness check, and recognition on a BGR frame."""
@@ -68,6 +78,8 @@ class RecognitionPipeline:
 
         faces = self.engine.detect_faces(frame)
         results: List[FaceResult] = []
+        gallery = self._remote_gallery
+        matcher = gallery[0] if gallery is not None else self.matcher
 
         for face in faces:
             bbox_arr = face.bbox.astype(int)
@@ -83,7 +95,10 @@ class RecognitionPipeline:
 
             if liveness_res.is_live:
                 embedding = self.engine.extract_embedding(face)
-                match_res = self.matcher.match(embedding)
+                match_res = matcher.match(embedding)
+                if gallery is not None and match_res.matched:
+                    match_res.student_id = match_res.name
+                    match_res.name = gallery[1][match_res.student_id]
             else:
                 match_res = MatchResult(name="Spoof", score=0.0, matched=False)
 

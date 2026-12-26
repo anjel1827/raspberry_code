@@ -18,6 +18,7 @@ __pycache__/
 recognition/embeddings_cache.npz
 attendance.csv
 attendance_api_records.csv
+device_state.sqlite3*
 certs/
 
 # IDE & OS files

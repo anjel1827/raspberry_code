@@ -14,6 +14,7 @@ class MatchResult:
     score: float
     matched: bool
     confidence: float = 0.0
+    student_id: Optional[str] = None
 
 
 class FaceMatcher:

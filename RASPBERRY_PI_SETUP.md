@@ -15,7 +15,7 @@ From Windows PowerShell:
 ssh pi@<RASPBERRY_PI_IP> "mkdir -p ~/AttendanceSystem"
 
 scp -r `
-  main.py app.py run_gui.py requirements.txt `
+  main.py app.py run_gui.py attendance_client.py device_client.py requirements.txt .env.example `
   camera gui recognition templates test known_faces `
   pi@<RASPBERRY_PI_IP>:~/AttendanceSystem/
 ```
@@ -69,6 +69,13 @@ pip install -r requirements.txt
 ## 5. Run the Project (`main.py`)
 
 Make sure the virtual environment is active (`source .venv/bin/activate`):
+
+For the central Live Trace backend, create a camera device in the web portal's
+Devices tab, copy `.env.example` to `.env`, and set `LIVETRACE_BACKEND_URL` to the
+reachable backend address and `LIVETRACE_DEVICE_TOKEN` to the pairing token.
+Open a lesson for the camera's assigned class. The Pi automatically synchronizes
+the gallery and lesson, matches locally, and submits queued attendance events.
+The local `device_state.sqlite3` file must remain on the Pi across restarts.
 
 - **Launch the Tkinter Split-Screen GUI (Default):**
   ```bash

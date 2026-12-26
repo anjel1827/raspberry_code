@@ -12,6 +12,7 @@ import numpy as np
 from flask import Flask, jsonify, render_template, request
 
 from attendance_client import send_attendance
+from device_client import DeviceClient
 from recognition.pipeline import RecognitionPipeline
 
 app = Flask(__name__)
@@ -30,7 +31,10 @@ pipeline = RecognitionPipeline(
     recognition_threshold=0.45,
     liveness_threshold=0.65,
 )
-pipeline.initialize()
+device = DeviceClient.from_env()
+pipeline.initialize(remote=device is not None)
+if device is not None:
+    device.start(pipeline)
 print("[+] Pipeline loaded.")
 
 if not os.path.exists(CSV_FILE):
@@ -54,7 +58,8 @@ def log_attendance(name: str, score: float, confidence: float, liveness_score: f
             ]
         )
     print(f"[+] LOGGED: {name}")
-    send_attendance(name, detected_at=timestamp)
+    if device is None:
+        send_attendance(name, detected_at=timestamp)
 
 
 @app.route("/")
@@ -97,6 +102,7 @@ def api_recognize():
             response_faces.append(
                 {
                     "name": name,
+                    "student_id": res.match.student_id,
                     "score": score,
                     "confidence": confidence,
                     "is_live": is_live,
@@ -107,6 +113,8 @@ def api_recognize():
             )
 
             if is_live and res.match.matched and name != "Unknown":
+                if device is not None:
+                    device.queue_match(res)
                 if now - last_seen.get(name, 0) > ATTENDANCE_COOLDOWN:
                     last_seen[name] = now
                     log_attendance(name, score, confidence, liveness_score)
