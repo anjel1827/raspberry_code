@@ -1,0 +1,232 @@
+<!doctype html>
+<html>
+
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Client Attendance System</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #111;
+            color: #eee;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .wrap {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .cam-container {
+            position: relative;
+            display: inline-block;
+        }
+
+        video {
+            border-radius: 8px;
+            background: #000;
+            width: 640px;
+            max-width: 100%;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        .side {
+            flex: 0 0 320px;
+            background: #1c1c1c;
+            padding: 15px;
+            border-radius: 8px;
+            height: fit-content;
+        }
+
+        h2 {
+            margin: 0 0 10px;
+            font-size: 16px;
+            color: #8ef;
+        }
+
+        ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        li {
+            padding: 8px 0;
+            border-bottom: 1px solid #333;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            animation: fadeIn 0.5s;
+        }
+
+        .ok {
+            color: #4ade80;
+            font-weight: bold;
+        }
+
+        #status {
+            color: #f5a623;
+            font-weight: bold;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(-5px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <div class="cam-container">
+            <h2>Your Camera (AI Active)</h2>
+            <video id="video" autoplay playsinline muted></video>
+            <canvas id="overlay"></canvas>
+        </div>
+        <div class="side">
+            <h2>Recent Attendance</h2>
+            <p id="status">Requesting camera access...</p>
+            <ul id="log"></ul>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const overlay = document.getElementById('overlay');
+        const ctx = overlay.getContext('2d');
+        const statusText = document.getElementById('status');
+        const logList = document.getElementById('log');
+        let inFlight = false;
+
+        // 1. Start User's Camera automatically
+        async function startCamera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                statusText.innerText = "Camera requires HTTPS on network devices (or localhost).";
+                return;
+            }
+            try {
+                let stream;
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: { ideal: "user" }, width: 640, height: 480 }
+                    });
+                } catch (_) {
+                    stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                }
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    overlay.width = video.videoWidth;
+                    overlay.height = video.videoHeight;
+                    statusText.innerText = "Camera active. Analyzing...";
+                    setInterval(sendFrameToServer, 500);
+                };
+            } catch (err) {
+                statusText.innerText = "Camera access denied. Please allow camera.";
+                console.error(err);
+            }
+        }
+
+        // 2. Send Frame to Server
+        async function sendFrameToServer() {
+            if (inFlight || video.readyState !== video.HAVE_ENOUGH_DATA) return;
+            inFlight = true;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const tempCtx = canvas.getContext('2d');
+            tempCtx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            const base64Image = canvas.toDataURL('image/jpeg', 0.90);
+
+            try {
+                const response = await fetch('/api/recognize', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: base64Image })
+                });
+
+                const data = await response.json();
+                drawResults(data.faces);
+            } catch (err) {
+                console.error("Error sending frame:", err);
+            } finally {
+                inFlight = false;
+            }
+        }
+
+        // 3. Draw Boxes and Update UI
+        function drawResults(faces) {
+            ctx.clearRect(0, 0, overlay.width, overlay.height);
+            if (!faces) return;
+
+            faces.forEach(face => {
+                const [x1, y1, x2, y2] = face.bbox;
+                const isLive = face.is_live !== false;
+                const isKnown = isLive && face.name !== "Unknown" && face.name !== "Spoof";
+
+                let color = "#f59e0b"; // Unknown
+                if (!isLive) color = "#ef4444"; // Spoof
+                else if (isKnown) color = "#22c55e"; // Live + Recognized
+
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+                let label = "Unknown";
+                if (!isLive) label = "SPOOF";
+                else if (isKnown) label = face.name;
+
+                ctx.font = "bold 15px sans-serif";
+                const textWidth = ctx.measureText(label).width;
+                const textY = y1 > 25 ? y1 - 8 : y1 + 20;
+
+                ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                ctx.fillRect(x1, textY - 16, textWidth + 10, 22);
+
+                ctx.fillStyle = color;
+                ctx.fillText(label, x1 + 5, textY);
+
+                if (isKnown) {
+                    addLogItem(face.name);
+                }
+            });
+        }
+
+        // 4. Update side log (Prevent duplicate spam)
+        const recentLogs = new Set();
+        function addLogItem(name) {
+            if (recentLogs.has(name)) return;
+            recentLogs.add(name);
+            setTimeout(() => recentLogs.delete(name), 30000);
+
+            const timeStr = new Date().toLocaleTimeString();
+            const li = document.createElement('li');
+            li.innerHTML = `<span><strong>${name}</strong></span> <span class="ok">Present</span> <small style="color: #888;">${timeStr}</small>`;
+            logList.prepend(li);
+        }
+
+        startCamera();
+    </script>
+</body>
+
+</html>
