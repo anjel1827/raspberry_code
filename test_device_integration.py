@@ -32,6 +32,22 @@ with patch.dict(sys.modules, {'insightface': insightface, 'insightface.app': ins
 
 
 class DeviceIntegrationTest(unittest.TestCase):
+    def test_pairing_is_required_and_local_gallery_is_disabled(self):
+        with patch.dict(os.environ, {'LIVETRACE_BACKEND_URL':'','LIVETRACE_DEVICE_TOKEN':''}):
+            with self.assertRaisesRegex(RuntimeError, 'Pair this device first'):
+                DeviceClient.from_env()
+        pipeline = RecognitionPipeline()
+        pipeline.engine.load_model = lambda: None
+        pipeline.liveness.load_models = lambda: None
+        with self.assertRaisesRegex(RuntimeError, 'Standalone recognition has been removed'):
+            pipeline.initialize(remote=False)
+        pipeline.initialize()
+        face = types.SimpleNamespace(bbox=np.array([0,0,10,10]),det_score=.99)
+        pipeline.engine.detect_faces = lambda _: [face]
+        pipeline.engine.extract_embedding = lambda _: np.ones(512, dtype=np.float32)
+        pipeline.liveness.predict = lambda *_: LivenessResult(True,.99,'Real')
+        self.assertFalse(pipeline.process_frame(np.zeros((10,10,3),dtype=np.uint8))[0].match.matched)
+
     def test_sync_recognition_offline_delivery_and_removal(self):
         backend_dir = Path(os.getenv('LIVETRACE_BACKEND_DIR', Path(__file__).resolve().parent.parent / 'live_attendance_ai'))
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,7 +89,7 @@ class DeviceIntegrationTest(unittest.TestCase):
                 pipeline = RecognitionPipeline()
                 pipeline.engine.load_model = lambda: None
                 pipeline.liveness.load_models = lambda: None
-                pipeline.initialize(remote=True)
+                pipeline.initialize()
                 device = DeviceClient(url,token,root/'device.db')
                 device.poll(pipeline)
                 with backend.database() as db:

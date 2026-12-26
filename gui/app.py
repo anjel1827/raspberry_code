@@ -9,7 +9,6 @@ from typing import List, Optional
 import cv2
 from PIL import Image, ImageTk
 
-from attendance_client import send_attendance
 from device_client import DeviceClient
 from camera.webcam import Webcam
 from gui.components import build_header_bar
@@ -89,8 +88,6 @@ class AttendanceApp:
                 ]
             )
         print(f"[+] LOGGED: {name}")
-        if self.device is None:
-            send_attendance(name, detected_at=timestamp)
 
     def _configure_window(self) -> None:
         self.root.title("Face Recognition Attendance")
@@ -185,16 +182,13 @@ class AttendanceApp:
     def _init_ai_worker(self) -> None:
         try:
             pipeline = RecognitionPipeline(
-                known_faces_dir="known_faces",
                 models_dir="recognition/models",
-                cache_path="recognition/embeddings_cache.npz",
                 recognition_threshold=0.45,
                 liveness_threshold=0.65,
             )
             self.device = DeviceClient.from_env()
-            pipeline.initialize(remote=self.device is not None)
-            if self.device is not None:
-                self.device.start(pipeline)
+            pipeline.initialize()
+            self.device.start(pipeline)
             self.pipeline = pipeline
             self.pipeline_ready = True
             if self.running:
@@ -242,9 +236,8 @@ class AttendanceApp:
 
             try:
                 results = self.pipeline.process_frame(frame)
-                if self.device is not None:
-                    for result in results:
-                        self.device.queue_match(result)
+                for result in results:
+                    self.device.queue_match(result)
                 with self.lock:
                     self.latest_results = results
             except Exception as exc:

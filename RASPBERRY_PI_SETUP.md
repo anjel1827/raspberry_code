@@ -6,7 +6,7 @@ This guide explains how to upload the Attendance System to a Raspberry Pi (Raspb
 
 ## 1. Upload the Project from Windows to Raspberry Pi
 
-Do **not** copy `.venv/` (Windows binaries will not run on Raspberry Pi). Copy only the project source, `known_faces/`, `recognition/models/`, and `requirements.txt`.
+Do **not** copy `.venv/` (Windows binaries will not run on Raspberry Pi). Copy the project source, `recognition/models/`, and `requirements.txt`. The device obtains its gallery from the central backend.
 
 From Windows PowerShell:
 
@@ -16,11 +16,11 @@ ssh pi@<RASPBERRY_PI_IP> "mkdir -p ~/AttendanceSystem"
 
 scp -r `
   main.py app.py run_gui.py attendance_client.py device_client.py requirements.txt .env.example `
-  camera gui recognition templates test known_faces `
+  camera gui recognition templates test `
   pi@<RASPBERRY_PI_IP>:~/AttendanceSystem/
 ```
 
-*(If you use Git instead, clone the repo on the Raspberry Pi and copy `recognition/models/*.onnx` and `known_faces/` if they are not tracked.)*
+*(If you use Git instead, clone the repo on the Raspberry Pi and copy `recognition/models/*.onnx` if they are not tracked.)*
 
 ---
 
@@ -88,11 +88,6 @@ The local `device_state.sqlite3` file must remain on the Pi across restarts.
 - **Launch the Flask Web Server (for Phone / Remote Browser Camera):**
   ```bash
   python main.py --mode web --host 0.0.0.0 --port 5000 --https
-  ```
-
-- **Run Accuracy & Liveness Evaluation on `known_faces/`:**
-  ```bash
-  python main.py --mode eval
   ```
 
 - **Open Plain OpenCV Camera Preview:**

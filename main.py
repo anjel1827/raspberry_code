@@ -1,5 +1,4 @@
 import argparse
-import sys
 
 
 def run_gui(camera_id: int) -> None:
@@ -28,22 +27,6 @@ def run_web(host: str, port: int, use_https: bool) -> None:
             print("[!] --https requested but 'cryptography' is not installed; falling back to HTTP.")
 
     flask_app.app.run(host=host, port=port, threaded=True, ssl_context=ssl_ctx)
-
-
-def run_api(host: str, port: int) -> None:
-    import uvicorn
-
-    uvicorn.run("api_server:app", host=host, port=port, reload=False)
-
-
-def run_eval(rebuild: bool) -> int:
-    from recognition.eval import evaluate_known_faces
-    from recognition.pipeline import RecognitionPipeline
-
-    pipeline = RecognitionPipeline()
-    pipeline.initialize(force_rebuild_db=rebuild)
-    ok = evaluate_known_faces(pipeline)
-    return 0 if ok else 1
 
 
 def run_camera_preview(camera_id: int) -> None:
@@ -79,9 +62,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["gui", "web", "api", "eval", "camera"],
+        choices=["gui", "web", "camera"],
         default="gui",
-        help="Run mode: gui (Tkinter app, default), web (Flask server), api (FastAPI backend), eval (accuracy test), camera (OpenCV preview).",
+        help="Run mode: gui (paired Tkinter app, default), web (paired Flask server), camera (OpenCV preview only).",
     )
     parser.add_argument(
         "--camera",
@@ -96,21 +79,12 @@ def main() -> None:
         action="store_true",
         help="Enable HTTPS in web mode (needed for phone camera over LAN).",
     )
-    parser.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="Force rebuild known_faces embeddings cache (eval mode).",
-    )
     args = parser.parse_args()
 
     if args.mode == "gui":
         run_gui(camera_id=args.camera)
     elif args.mode == "web":
         run_web(host=args.host, port=args.port, use_https=args.https)
-    elif args.mode == "api":
-        run_api(host=args.host, port=args.port if args.port != 5000 else 8000)
-    elif args.mode == "eval":
-        sys.exit(run_eval(rebuild=args.rebuild))
     elif args.mode == "camera":
         run_camera_preview(camera_id=args.camera)
 

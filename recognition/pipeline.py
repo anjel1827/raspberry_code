@@ -5,7 +5,6 @@ import cv2
 import numpy as np
 
 from recognition.Face_engine import FaceEngine
-from recognition.database import FaceDatabase
 from recognition.liveness import LivenessDetector, LivenessResult
 from recognition.matcher import FaceMatcher, MatchResult
 
@@ -25,44 +24,36 @@ class RecognitionPipeline:
     End-to-end face recognition & anti-spoofing pipeline:
     1. Detect faces & extract 512-D ArcFace embeddings (InsightFace).
     2. Verify liveness with MiniFASNet (reject phone/print spoofs).
-    3. Match live faces against registered known_faces embeddings.
+    3. Match live faces against the gallery synchronized from the backend.
     """
 
     def __init__(
         self,
-        known_faces_dir: str = "known_faces",
         models_dir: str = "recognition/models",
-        cache_path: str = "recognition/embeddings_cache.npz",
         model_name: str = "buffalo_sc",
         detection_size: Tuple[int, int] = (640, 640),
         recognition_threshold: float = 0.45,
         liveness_threshold: float = 0.65,
-        match_strategy: str = "max",
     ):
         self.engine = FaceEngine(
             model_name=model_name, detection_size=detection_size
-        )
-        self.database = FaceDatabase(
-            known_faces_dir=known_faces_dir, cache_path=cache_path
         )
         self.liveness = LivenessDetector(
             models_dir=models_dir, threshold=liveness_threshold
         )
         self.matcher = FaceMatcher(
-            threshold=recognition_threshold, strategy=match_strategy
+            threshold=recognition_threshold, strategy="max"
         )
         self._initialized = False
         self._remote_gallery = None
 
-    def initialize(self, force_rebuild_db: bool = False, remote: bool = False) -> None:
-        """Load all models and build/load the known_faces embedding database."""
+    def initialize(self, remote: bool = True) -> None:
+        """Load models and start with an empty synchronized gallery."""
+        if not remote:
+            raise RuntimeError("Standalone recognition has been removed. Pair the device with Live Trace.")
         self.engine.load_model()
         self.liveness.load_models()
-        if remote:
-            self.set_remote_gallery(np.empty((0, 512), dtype=np.float32), [], {})
-        else:
-            self.database.build(self.engine, force_rebuild=force_rebuild_db)
-            self.matcher.fit(self.database)
+        self.set_remote_gallery(np.empty((0, 512), dtype=np.float32), [], {})
         self._initialized = True
 
     def set_remote_gallery(self, embeddings, student_ids, names):
@@ -79,7 +70,7 @@ class RecognitionPipeline:
         faces = self.engine.detect_faces(frame)
         results: List[FaceResult] = []
         gallery = self._remote_gallery
-        matcher = gallery[0] if gallery is not None else self.matcher
+        matcher, names = gallery
 
         for face in faces:
             bbox_arr = face.bbox.astype(int)
@@ -96,9 +87,9 @@ class RecognitionPipeline:
             if liveness_res.is_live:
                 embedding = self.engine.extract_embedding(face)
                 match_res = matcher.match(embedding)
-                if gallery is not None and match_res.matched:
+                if match_res.matched:
                     match_res.student_id = match_res.name
-                    match_res.name = gallery[1][match_res.student_id]
+                    match_res.name = names[match_res.student_id]
             else:
                 match_res = MatchResult(name="Spoof", score=0.0, matched=False)
 

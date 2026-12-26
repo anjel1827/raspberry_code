@@ -48,10 +48,8 @@ class DeviceClient:
         load_env_file()
         url = os.getenv('LIVETRACE_BACKEND_URL', '').strip()
         token = os.getenv('LIVETRACE_DEVICE_TOKEN', '').strip()
-        if not url and not token:
-            return None
         if not url or not token:
-            raise RuntimeError('Set both LIVETRACE_BACKEND_URL and LIVETRACE_DEVICE_TOKEN.')
+            raise RuntimeError('Pair this device first: set LIVETRACE_BACKEND_URL and LIVETRACE_DEVICE_TOKEN in .env.')
         return cls(url, token, os.getenv('DEVICE_STATE_PATH', 'device_state.sqlite3'),
                    float(os.getenv('DEVICE_SYNC_INTERVAL', '10')),
                    float(os.getenv('ATTENDANCE_API_TIMEOUT', '5')))
